@@ -1,0 +1,3 @@
+SMART PARKING V1.0.1
+2026-12-18
+Tinh gọn giao diện Streamlit và xuất kết quả: chỉ HOG + SVM. Giữ nguyên thuật toán, mô hình, dữ liệu và kết quả đối chứng V1.0.

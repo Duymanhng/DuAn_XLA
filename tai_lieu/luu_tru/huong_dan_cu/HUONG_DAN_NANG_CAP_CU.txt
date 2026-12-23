@@ -1,0 +1,44 @@
+NÂNG CẤP GIAO DIỆN SMART PARKING – PKLot 1.000 ẢNH
+==================================================
+
+1. Giải nén ZIP. Copy 4 file .py/.bat vào đúng thư mục DU_AN_BAI_DO_XE
+   đang chứa .venv, ma_nguon, du_lieu, mo_hinh và KHOI_CHAY.bat.
+   4 file mới: khoi_chay_1000.py, giao_dien_hang_loat.py,
+   xu_ly_hang_loat.py, KHOI_CHAY_1000.bat.
+   File hướng dẫn này có thể copy cùng. Không ghi đè file cũ.
+2. Kiểm tra 2 đường dẫn:
+   du_lieu/pklot_1000/nhan.json
+   mo_hinh/pklot_1000/cau_hinh.json
+   Trong mo_hinh/pklot_1000 phải có opencv.joblib và hog_svm.joblib.
+   Dữ liệu ảnh nằm tại đường dẫn tương ứng trong nhan.json.
+3. Chạy KHOI_CHAY_1000.bat (chỉ chạy file từ nguồn tin cậy).
+   Mở http://127.0.0.1:8503 nếu trình duyệt chưa tự mở.
+   Giữ CMD mở. Không cần cài Python, tải ảnh hoặc huấn luyện lại.
+   Nếu cổng 8503 bị chiếm: đóng ứng dụng đã chạy trên cổng này,
+   hoặc dùng một cổng trống khác trong lệnh Streamlit.
+4. Chọn PKLot – 1.000 ảnh, chức năng Kiểm thử hàng loạt, tập Test.
+   Chọn 10, 20, 50, 100 hoặc toàn bộ 200 ảnh (tùy tập có sẵn).
+   Chọn OpenCV, HOG + SVM hoặc cả hai; nhấn Chạy kiểm thử hàng loạt.
+   Nên thử 10 ảnh trước; sau đó chạy toàn bộ 200 ảnh để đối chiếu CMD.
+5. Kết quả: Accuracy, Precision, Recall, F1, Macro F1, MAE, tỷ lệ
+   đúng số chỗ trống, đúng toàn bộ bãi, ma trận nhầm lẫn, biểu đồ,
+   thống kê thời tiết và các ô sai. Chọn ảnh xem gốc / nhãn / dự đoán.
+   Có thể tải CSV hoặc bấm Tạo ZIP rồi tải ZIP (tối đa 8 ảnh lỗi
+   mỗi thuật toán, số liệu bao gồm toàn bộ ảnh đã chạy).
+6. Chức năng Phân tích một ảnh vẫn có như giao diện gốc.
+   Giao diện cũ: KHOI_CHAY.bat (8501). Giao diện mới: 8503.
+
+LƯU Ý
+- Kiểm tra SHA-256 manifest và mô hình trước khi sử dụng; mô hình
+  phải là tệp tin cậy do nhóm tạo. Không tải mô hình lạ.
+- Chỉ đánh giá các ô đã có nhãn 0/1. Ảnh thiếu nhãn không tính vào
+  tỷ lệ đúng toàn bộ bãi. Giữ nguyên 28 ROI gốc của PKLot UFPR04.
+- Chạy một phần ảnh chỉ để demo; kết quả có thể khác lượt 200 ảnh.
+- Đánh giá hàng loạt dùng biên không chắc chắn = 0 như CMD cũ.
+- Không thay đổi hoặc xóa nhãn, mô hình, tập dữ liệu hay kết quả cũ.
+- Bản vá dùng đúng ma_nguon trong ZIP người dùng gửi, dựa vào giao
+  diện gốc trước đây (ZIP mới thiếu file khoi_chay.py ở gốc).
+- Đã kiểm tra cú pháp, chạy batch trên 8 ảnh Test mô phỏng, đối chiếu
+  số liệu với kết quả CMD gốc, kiểm tra xem ảnh và xuất ZIP.
+  Chưa chạy giao diện Streamlit hoặc 200 ảnh PKLot thật ở môi trường
+  hiện tại vì thiếu Streamlit và bộ ảnh gốc. Cần chạy xác nhận ở máy.

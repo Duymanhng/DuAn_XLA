@@ -28,14 +28,14 @@ def chay_hang_loat(mf, frames, models, progress=None):
             if a.shape[:2] != (f['height'],f['width']):
                 raise ValueError(f'Kích thước ảnh không khớp nhãn: {f["id"]}')
             t = time.perf_counter()
-            rr = du_doan(a,f['slots'],model,margin=0.)
+            rr = du_doan(a,f['slots'],model,margin=0.,camera=f.get('camera'))
             ms = (time.perf_counter()-t)*1000
             truth = {s['id']:s.get('y') for s in f['slots']}
             one = [dict(frame=f['id'],camera=f['camera'],date=f['date'],weather=f['weather'],y=truth[x['id']],**x) for x in rr]
             rows.extend(one); times.append(ms)
             known = [x for x in one if x['y'] in (0,1)]
             err = sum(x['pred']!=x['y'] for x in known)
-            per_image.append(dict(method=method,frame=f['id'],date=f['date'],weather=f['weather'],n_slots=len(one),known=len(known),free=sum(x['pred']==0 for x in one),busy=sum(x['pred']==1 for x in one),unknown=sum(x['pred']==-1 for x in one),errors=err,accuracy=(len(known)-err)/len(known) if known else None,complete=len(known)==len(one),ms=ms))
+            per_image.append(dict(method=method,frame=f['id'],camera=f['camera'],date=f['date'],weather=f['weather'],n_slots=len(one),known=len(known),free=sum(x['pred']==0 for x in one),busy=sum(x['pred']==1 for x in one),unknown=sum(x['pred']==-1 for x in one),errors=err,accuracy=(len(known)-err)/len(known) if known else None,complete=len(known)==len(one),ms=ms))
             done+=1
             if progress: progress(done,total,method,f['id'])
         met=chi_so(rows)
@@ -67,7 +67,7 @@ def zip_ket_qua(result, context, cfg, mf, frames, max_examples=8):
         z.writestr('cau_hinh_da_dung.json',json.dumps(cfg,ensure_ascii=False,indent=2))
         chart=Figure(figsize=(9,4),layout='constrained'); ax=chart.subplots()
         table=pd.DataFrame(result['summary']).set_index('method')
-        (table[['accuracy','macro_f1','recall','exact_slots']]*100).T.plot.bar(ax=ax,rot=0)
+        (table[['accuracy','macro_f1','recall','mean_img_acc']]*100).T.plot.bar(ax=ax,rot=0)
         ax.set_ylim(0,100); ax.set_ylabel('%'); ax.set_title('HOG + SVM - Ket qua kiem thu' if list(table.index)==['hog_svm'] else 'So sanh ket qua kiem thu'); ax.legend()
         image=io.BytesIO(); chart.savefig(image,format='png',dpi=140); z.writestr('bieu_do.png',image.getvalue())
         # Lưu danh sách ảnh để tái lập chính xác lượt đánh giá.

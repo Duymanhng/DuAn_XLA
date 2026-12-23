@@ -7,6 +7,7 @@ import matplotlib.pyplot as plt
 import streamlit as st
 from ma_nguon.du_lieu import ma_hash,kiem_tra_manifest
 from xu_ly_hang_loat import chay_hang_loat,anh_doi_chieu,csv_bytes,zip_ket_qua
+from giao_dien import MAU,the_kpi,bieu_do_camera,tieu_de_the
 
 NAMES={'hog_svm':'HOG + SVM'}
 STATES={0:'Trống',1:'Có xe',-1:'Chưa xác định'}
@@ -51,11 +52,15 @@ def trang_hang_loat(mf,md,data,cfg,kind,load_model):
     m=summary[summary.method==main].iloc[0]
     def pct(v): return f'{v:.2%}' if pd.notna(v) else 'Không có'
     st.caption(f'{NAMES.get(main,main)} | {split.upper()} | {n} ảnh')
-    cols=st.columns(4)
-    for col,label,v in zip(cols,['Accuracy','Macro F1','Đúng toàn bộ bãi','MAE chỗ trống'],[pct(m.accuracy),pct(m.macro_f1),pct(m.exact_slots),f'{m.mae_free:.3f} ô' if pd.notna(m.mae_free) else 'Không có']): col.metric(label,v)
-    st.caption(f'{int(m.n_slots):,} lượt ô có nhãn • {int(m.tp+m.tn):,} đúng • {int(m.n_slots-m.tp-m.tn):,} sai • {int(m.n_frames_complete)}/{n} ảnh đủ nhãn. Thời gian trung bình {m.mean_ms:.2f} ms/ảnh (không tính đọc ảnh/mô hình).')
-    st.info('Accuracy tính trên các ô có nhãn 0/1. Đếm đúng và đúng toàn bộ bãi chỉ tính trên ảnh đủ nhãn. Không suy rộng kết quả sang camera khác.')
-    fields={'accuracy':'Accuracy','precision':'Precision','recall':'Recall có xe','recall_trong':'Recall trống','f1':'F1','macro_f1':'Macro F1','exact_count':'Đếm đúng','exact_slots':'Đúng toàn bãi','mae_free':'MAE (ô)','mean_ms':'ms/ảnh'}
+    the_kpi([
+        ('Accuracy (toàn bộ ô)', pct(m.accuracy), f'{int(m.tp+m.tn):,}/{int(m.n_slots):,} ô đúng', MAU['nhan']),
+        ('Macro F1', pct(m.macro_f1), f'Precision {pct(m.precision)} • Recall {pct(m.recall)}', MAU['trong']),
+        ('Đúng TB theo ảnh', pct(m.mean_img_acc), f'Trung bình % đúng trên {int(m.n_frames):,} ảnh', MAU['nhan']),
+        ('MAE chỗ trống', f'{m.mae_free:.3f} ô' if pd.notna(m.mae_free) else 'Không có', f'{m.mean_ms:.1f} ms/ảnh', MAU['chuarO']),
+    ])
+    st.caption(f'{int(m.n_slots):,} lượt ô có nhãn • {int(m.tp+m.tn):,} đúng • {int(m.n_slots-m.tp-m.tn):,} sai • {int(m.n_frames_complete)}/{n} ảnh đủ nhãn.')
+    st.info('Accuracy tính trên toàn bộ ô có nhãn 0/1; Đúng TB theo ảnh là trung bình % số ô đoán đúng trên từng ảnh. Không suy rộng kết quả sang camera khác.')
+    fields={'accuracy':'Accuracy','precision':'Precision','recall':'Recall có xe','recall_trong':'Recall trống','f1':'F1','macro_f1':'Macro F1','mean_img_acc':'Đúng TB theo ảnh','exact_count':'Đếm đúng','mae_free':'MAE (ô)','mean_ms':'ms/ảnh'}
     tab=summary.set_index('method')[list(fields)].rename(columns=fields)
     tab.index=[NAMES.get(x,x) for x in tab.index]
     pcols=list(fields.values())[:8]
@@ -64,15 +69,17 @@ def trang_hang_loat(mf,md,data,cfg,kind,load_model):
     for k in list(fields.values())[8:]: display[k]=display[k].map(lambda v:f'{v:.3f}' if pd.notna(v) else 'Không có')
     st.dataframe(display,use_container_width=True)
     # Biểu đồ chỉ số HOG + SVM.
-    fig, ax = plt.subplots(figsize=(12, 5))
-    (tab[pcols].T * 100).plot(kind='bar', stacked=False, ax=ax, width=0.75)
-    ax.set_ylim(0, 100)
+    fig, ax = plt.subplots(figsize=(11, 4.2))
+    fig.patch.set_facecolor('#FFFFFF'); ax.set_facecolor('#FFFFFF')
+    (tab[pcols].T * 100).plot(kind='bar', stacked=False, ax=ax, width=0.65, color=MAU['nhan'])
+    ax.set_ylim(0, 105)
     ax.set_ylabel('Tỷ lệ (%)')
     ax.set_xlabel('')
-    ax.tick_params(axis='x', labelrotation=20)
-    ax.grid(axis='y', alpha=0.25)
+    ax.tick_params(axis='x', labelrotation=18)
+    ax.grid(axis='y', alpha=0.3, color='#CBD5E1')
     ax.set_axisbelow(True)
-    ax.set_title('HOG + SVM'); ax.get_legend().remove()
+    ax.spines['top'].set_visible(False); ax.spines['right'].set_visible(False)
+    ax.set_title('Các chỉ số đánh giá HOG + SVM (%)'); ax.get_legend().remove()
     fig.tight_layout()
     st.pyplot(fig)
     plt.close(fig)
@@ -85,7 +92,12 @@ def trang_hang_loat(mf,md,data,cfg,kind,load_model):
     sub=per[per.method==method].copy(); valid=details[(details.method==method)&details.y.isin([0,1])].copy(); valid['correct']=valid.y==valid.pred
     st.subheader('Độ chính xác theo camera')
     by_camera=valid.groupby('camera').correct.agg(['size','sum','mean']).rename(columns={'size':'Ô đủ nhãn','sum':'Ô đúng','mean':'Accuracy'})
-    by_camera['Accuracy']=by_camera['Accuracy'].map(pct); st.dataframe(by_camera,use_container_width=True)
+    cam_df=pd.DataFrame({'Camera':by_camera.index,'Phiên bản':'Lượt kiểm thử','Accuracy (%)':(by_camera['Accuracy']*100).round(2)})
+    c_tab,c_chart=st.columns([1.1,1.3])
+    with c_tab:
+        bc_show=by_camera.copy(); bc_show['Accuracy']=bc_show['Accuracy'].map(pct); st.dataframe(bc_show,use_container_width=True)
+    with c_chart:
+        bieu_do_camera(cam_df,camera_chon=None if camera=='Tất cả' else camera)
     st.subheader('Độ chính xác theo thời tiết và vị trí lỗi')
     weather=valid.groupby('weather').correct.agg(['size','sum','mean']).rename(columns={'size':'Ô đủ nhãn','sum':'Ô đúng','mean':'Accuracy'})
     weather['Accuracy']=weather['Accuracy'].map(pct); st.dataframe(weather,use_container_width=True)
@@ -97,7 +109,10 @@ def trang_hang_loat(mf,md,data,cfg,kind,load_model):
     filter_err=st.checkbox('Chỉ xem ảnh có ô sai',value=True)
     view=sub[sub.errors>0] if filter_err else sub
     view=view.sort_values(['errors','frame'],ascending=[False,True])
-    st.dataframe(view.drop(columns=['method']),use_container_width=True,hide_index=True)
+    view_show=view.drop(columns=['method']).copy()
+    view_show['% đúng']=view_show['accuracy'].map(pct)
+    view_show=view_show.drop(columns=['accuracy']).rename(columns={'frame':'Ảnh','camera':'Camera','date':'Ngày','weather':'Thời tiết','n_slots':'Tổng ô','known':'Ô có nhãn','free':'Trống','busy':'Có xe','unknown':'Chưa rõ','errors':'Ô sai','complete':'Đủ nhãn','ms':'ms'})
+    st.dataframe(view_show,use_container_width=True,hide_index=True)
     if not view.empty:
         fids=view.frame.tolist(); selected=st.selectbox('Chọn ảnh đối chiếu',fids,format_func=lambda f:f'{f} | sai {int(view.loc[view.frame==f,"errors"].iloc[0])} ô')
         frame=next(f for f in frames if f['id']==selected)

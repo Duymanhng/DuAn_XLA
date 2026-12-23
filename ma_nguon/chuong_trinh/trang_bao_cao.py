@@ -6,8 +6,9 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import streamlit as st
 from ma_nguon.du_lieu import ROOT,doc_json,doc_anh,duong_dan_anh,ma_hash
-from ma_nguon.xu_ly_anh import cat_roi,tien_xu_ly,dac_trung,ve_ket_qua
+from ma_nguon.xu_ly_anh import cat_roi,tien_xu_ly,dac_trung,dac_trung_hog,ve_ket_qua
 from ma_nguon.mo_hinh import du_doan
+from giao_dien import MAU,the_kpi
 
 ARCHIVE=ROOT/'ket_qua/pklot_test_20261204_001631_248119'
 HINH=ROOT/'tai_lieu/hinh'
@@ -18,8 +19,13 @@ def gioi_thieu():
     st.header('Smart Parking | Kết quả tham chiếu bộ 1.000 ảnh')
     st.caption('Dự án cuối kỳ môn Xử lí ảnh số – quản lý chỗ đỗ xe từ camera cố định')
     st.markdown('**Mục tiêu:** phân loại từng ô đỗ đã định nghĩa thành trống, có xe hoặc chưa xác định; thống kê mức sử dụng bãi, kiểm thử và xuất kết quả. Không nhận diện biển số, không đếm xe ngoài ROI (vùng quan tâm).')
-    for c,l,v in zip(st.columns(4),['Ảnh PKLot','ROI (vùng quan tâm)','Accuracy (độ chính xác)','Đúng toàn bãi'],['1.000','28','99,16%','85,87%']): c.metric(l,v)
-    st.caption('Kết quả lưu từ Test (kiểm thử) 200 ảnh UFPR04; đúng toàn bãi tính trên 184 ảnh đủ nhãn. Không phải kết quả chạy mới.')
+    the_kpi([
+        ('Ảnh PKLot', '1.000', 'UFPR04 • 28 ô/ảnh', MAU['nhan']),
+        ('Accuracy (toàn bộ ô)', '99,16%', '5.531/5.578 ô đúng', MAU['trong']),
+        ('Đúng TB theo ảnh', '99,15%', 'Trung bình 200 ảnh Test', MAU['nhan']),
+        ('MAE chỗ trống', '0,190 ô', 'Sai số đếm trung bình', MAU['chuarO']),
+    ])
+    st.caption('Kết quả lưu từ Test (kiểm thử) 200 ảnh UFPR04. Không phải kết quả chạy mới.')
     if (HINH/'actual.jpg').is_file(): st.image(str(HINH/'actual.jpg'),caption='Ảnh kết quả PKLot trong báo cáo đã lưu.',use_container_width=True)
     st.subheader('Quy trình xử lý')
     st.markdown('Ảnh + sơ đồ ROI → Cắt ROI, chỉnh phối cảnh → Ảnh xám và tiền xử lý → HOG → SVM → Trống / Có xe / Chưa xác định → Vẽ ROI, thống kê, xuất kết quả.')
@@ -46,8 +52,9 @@ def minh_hoa(mf,md,data,cfg,kind,load_model):
     m=load_model(str(p),h)
     st.subheader('1. ROI (vùng quan tâm) và chỉnh phối cảnh')
     marked=ve_ket_qua(a,[dict(id=s['id'],poly=s['poly'],pred=-1)])
-    roi=cat_roi(a,s['poly']); c1,c2=st.columns([2,1]); c1.image(cv2.cvtColor(marked,cv2.COLOR_BGR2RGB),caption='Vị trí ROI đang xem (vàng chỉ để chọn vùng)',use_container_width=True); c2.image(cv2.cvtColor(roi,cv2.COLOR_BGR2RGB),caption='ROI 128 × 128 pixel',use_container_width=True)
-    st.code('roi = cat_roi(a, s["poly"])  # warpPerspective: biến đổi phối cảnh',language='python')
+    hp=m.get('hog',{}); sz=hp.get('size',128); le=m.get('le',0.)
+    roi=cat_roi(a,s['poly'],le=le,size=sz); c1,c2=st.columns([2,1]); c1.image(cv2.cvtColor(marked,cv2.COLOR_BGR2RGB),caption='Vị trí ROI đang xem (vàng chỉ để chọn vùng)',use_container_width=True); c2.image(cv2.cvtColor(roi,cv2.COLOR_BGR2RGB),caption=f'ROI {sz} × {sz} pixel (lề +{int(le*100)}%)',use_container_width=True)
+    st.code(f'roi = cat_roi(a, s["poly"], le={le}, size={sz})  # warpPerspective: biến đổi phối cảnh',language='python')
     st.subheader('2. Preprocessing (tiền xử lý)')
     gray=tien_xu_ly(roi,'goc'); clahe=tien_xu_ly(roi,'clahe'); gauss=tien_xu_ly(roi,'gaussian')
     for c,im,l in zip(st.columns(3),[gray,clahe,gauss],['Ảnh xám','CLAHE (cân bằng histogram cục bộ giới hạn tương phản)','Gaussian (lọc làm trơn)']): c.image(im,caption=l,use_container_width=True)
@@ -56,14 +63,15 @@ def minh_hoa(mf,md,data,cfg,kind,load_model):
     for im,l in [(gray,'Ảnh xám'),(clahe,'CLAHE'),(gauss,'Gaussian')]: ax.plot(np.bincount(im.ravel(),minlength=256),label=l)
     ax.set(xlabel='Mức xám',ylabel='Số pixel',xlim=(0,255)); ax.legend(); fig.tight_layout(); st.pyplot(fig); plt.close(fig)
     st.subheader('3. HOG (biểu đồ phân bố hướng gradient)')
-    g=tien_xu_ly(roi,m['mode']); hog,_=dac_trung(roi,m['mode'])
+    g=tien_xu_ly(roi,m['mode']); hog=dac_trung_hog(a,s['poly'],m)
     gx=cv2.Sobel(g,cv2.CV_32F,1,0,ksize=1); gy=cv2.Sobel(g,cv2.CV_32F,0,1,ksize=1); mag=cv2.magnitude(gx,gy)
     c1,c2=st.columns(2); c1.image(cv2.normalize(mag,None,0,255,cv2.NORM_MINMAX).astype(np.uint8),caption='Minh họa độ lớn gradient, không phải vector HOG',use_container_width=True)
     with c2:
-        fig,ax=plt.subplots(figsize=(5,2.5)); ax.bar(np.arange(36),hog[:36]); ax.set(xlabel='Chỉ số phần tử',ylabel='Giá trị',title='36 phần tử đầu của HOG thật'); fig.tight_layout(); st.pyplot(fig); plt.close(fig)
-    st.code('HOG = cv2.HOGDescriptor((128,128),(16,16),(8,8),(8,8),9)\nhog = HOG.compute(g).ravel()',language='python'); st.write(f'Vector có {hog.size:,} phần tử. 15 × 15 khối × 4 ô con × 9 hướng.')
+        fig,ax=plt.subplots(figsize=(5,2.5)); ax.bar(np.arange(36),hog[:36],color=MAU['nhan']); ax.set(xlabel='Chỉ số phần tử',ylabel='Giá trị',title='36 phần tử đầu của HOG thật'); fig.tight_layout(); st.pyplot(fig); plt.close(fig)
+    cell=hp.get('cell',8); nbins=hp.get('nbins',9)
+    st.code(f'HOG = cv2.HOGDescriptor(({sz},{sz}),({2*cell},{2*cell}),({cell},{cell}),({cell},{cell}),{nbins})\nhog = dac_trung_hog(a, poly, model)',language='python'); st.write(f'Vector có {hog.size:,} phần tử (mode = {m["mode"]}).')
     st.subheader('4. Classification (phân loại)')
-    r=du_doan(a,[s],m,margin=0.)[0]; truth={0:'Trống',1:'Có xe',None:'Không có nhãn'}; state={0:'Trống',1:'Có xe',-1:'Chưa xác định'}
+    r=du_doan(a,[s],m,margin=0.,camera=f.get('camera'))[0]; truth={0:'Trống',1:'Có xe',None:'Không có nhãn'}; state={0:'Trống',1:'Có xe',-1:'Chưa xác định'}
     for c,l,v in zip(st.columns(3),['Dự đoán','Nhãn chuẩn','Khoảng cách tới ngưỡng'],[state[r['pred']],truth.get(s.get('y'),'Không có nhãn'),f"{r['distance']:.4f}"]): c.metric(l,v)
     st.code('distance = score - threshold\npred = 1 if distance >= 0 else 0',language='python'); st.caption('SVM sử dụng decision_function (hàm quyết định). Điểm quyết định không phải xác suất. Nhãn chuẩn chỉ dùng để đối chiếu sau dự đoán.')
 
@@ -72,13 +80,22 @@ def ket_qua_luu():
     st.header('Kết quả thực nghiệm đã lưu – PKLot 1.000 ảnh')
     st.info('Đây là kết quả Test (kiểm thử) đã lưu từ lần chạy 200 ảnh, không phải một lần chạy mới.')
     raw=doc_json(ARCHIVE/'tong_hop.json'); df=pd.DataFrame(raw['results']).set_index('method'); m=df.loc['hog_svm']
-    for c,l,v in zip(st.columns(4),['Accuracy (độ chính xác)','Macro F1 (F1 trung bình hai lớp)','Đúng toàn bãi','MAE (sai số tuyệt đối TB)'],[f'{m.accuracy:.2%}',f'{m.macro_f1:.2%}',f'{m.exact_slots:.2%}',f'{m.mae_free:.3f} ô']): c.metric(l,v)
-    st.caption('5.531/5.578 ô đúng; 47 ô sai; 22 ô không có nhãn xác định. 158/184 ảnh đủ nhãn đúng toàn bãi.')
-    fields={'accuracy':'Accuracy (độ chính xác)','precision':'Precision (độ chuẩn xác)','recall':'Recall (độ bao phủ có xe)','recall_trong':'Recall ô trống','f1':'F1','macro_f1':'Macro F1','exact_count':'Đếm đúng','exact_slots':'Đúng toàn bãi'}
+    ct=pd.read_csv(ARCHIVE/'chi_tiet.csv',encoding='utf-8-sig'); ct=ct[(ct['method']=='hog_svm')&ct['y'].isin([0,1])]
+    mean_img_acc=float(ct.groupby('frame').apply(lambda g:(g['y']==g['pred']).mean(),include_groups=False).mean())
+    the_kpi([
+        ('Accuracy (toàn bộ ô)', f'{m.accuracy:.2%}', '5.531/5.578 ô đúng', MAU['nhan']),
+        ('Macro F1', f'{m.macro_f1:.2%}', f'Precision {m.precision:.2%} • Recall {m.recall:.2%}', MAU['trong']),
+        ('Đúng TB theo ảnh', f'{mean_img_acc:.2%}', 'Trung bình 200 ảnh Test', MAU['nhan']),
+        ('MAE chỗ trống', f'{m.mae_free:.3f} ô', 'Sai số đếm trung bình', MAU['chuarO']),
+    ])
+    st.caption('5.531/5.578 ô đúng; 47 ô sai; 22 ô không có nhãn xác định.')
+    df.loc['hog_svm','mean_img_acc']=mean_img_acc
+    fields={'accuracy':'Accuracy','precision':'Precision','recall':'Recall có xe','recall_trong':'Recall ô trống','f1':'F1','macro_f1':'Macro F1','mean_img_acc':'Đúng TB theo ảnh','exact_count':'Đếm đúng'}
     tab=df.loc[['hog_svm'],list(fields)].rename(columns=fields).rename(index=NAMES); st.dataframe(tab.map(lambda x:f'{x:.2%}'),use_container_width=True)
     fig,ax=plt.subplots(figsize=(10,4))
-    (tab.T*100).plot.bar(ax=ax,rot=20,legend=False,color='#087e8b')
-    ax.set_ylim(0,100); ax.set_ylabel('Tỷ lệ (%)'); ax.set_title('HOG + SVM – Test'); ax.grid(axis='y',alpha=.25); fig.tight_layout()
+    fig.patch.set_facecolor('#FFFFFF'); ax.set_facecolor('#FFFFFF')
+    (tab.T*100).plot.bar(ax=ax,rot=18,legend=False,color=MAU['nhan'])
+    ax.set_ylim(0,105); ax.set_ylabel('Tỷ lệ (%)'); ax.set_title('HOG + SVM – Test (1.000 ảnh)'); ax.grid(axis='y',alpha=.3,color='#CBD5E1'); ax.spines['top'].set_visible(False); ax.spines['right'].set_visible(False); fig.tight_layout()
     st.pyplot(fig); plt.close(fig)
     st.subheader('Confusion Matrix (ma trận nhầm lẫn) – HOG + SVM')
     st.dataframe(pd.DataFrame([[int(m.tn),int(m.fp)],[int(m.fn),int(m.tp)]],index=['Thực tế trống','Thực tế có xe'],columns=['Dự đoán trống','Dự đoán có xe']))
